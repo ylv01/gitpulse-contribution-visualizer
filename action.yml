@@ -1,0 +1,64 @@
+name: GitPulse
+description: Render an animated GitHub contribution report and optionally publish it to gitpulse-output.
+inputs:
+  username:
+    description: GitHub login to chart. Defaults to the owner of the calling repository.
+    default: ${{ github.repository_owner }}
+  aggregation:
+    description: Group the trend by day, week or month.
+    default: week
+  trend-periods:
+    description: Number of periods in the trend, including the current period.
+    default: '5'
+  heatmap-days:
+    description: Days in the heatmap, including today (UTC).
+    default: '180'
+  activity-scope:
+    description: Count activity over the full account history (all) or the heatmap dates (selected).
+    default: all
+  publish:
+    description: Set to true to update gitpulse.svg on the calling repository's gitpulse-output branch.
+    default: 'false'
+outputs:
+  svg:
+    description: Absolute path to the generated SVG on the runner.
+    value: ${{ steps.render.outputs.svg }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      with:
+        python-version: '3.12'
+    - name: Install report dependencies
+      id: setup
+      shell: bash
+      run: |
+        env_dir="$(mktemp -d "$RUNNER_TEMP/gitpulse.XXXXXXXX")"
+        python -m venv "$env_dir"
+        "$env_dir/bin/python" -m pip install -q -r "$GITHUB_ACTION_PATH/backend/requirements-report.txt"
+        echo "env_dir=$env_dir" >> "$GITHUB_OUTPUT"
+    - name: Render contribution report
+      id: render
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        TZ: UTC
+        ENV_DIR: ${{ steps.setup.outputs.env_dir }}
+        LOGIN: ${{ inputs.username }}
+        AGGREGATION: ${{ inputs.aggregation }}
+        PERIODS: ${{ inputs.trend-periods }}
+        DAYS: ${{ inputs.heatmap-days }}
+        SCOPE: ${{ inputs.activity-scope }}
+      run: |
+        cd "$GITHUB_ACTION_PATH/backend"
+        "$ENV_DIR/bin/python" -m scripts.generate_report \
+          --username="$LOGIN" --aggregation="$AGGREGATION" --trend-periods="$PERIODS" \
+          --heatmap-days="$DAYS" --activity-scope="$SCOPE" --output="$ENV_DIR/gitpulse.svg"
+        echo "svg=$ENV_DIR/gitpulse.svg" >> "$GITHUB_OUTPUT"
+    - name: Publish to gitpulse-output
+      if: inputs.publish == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SVG: ${{ steps.render.outputs.svg }}
+      run: bash "$GITHUB_ACTION_PATH/automation/publish.sh" "$SVG" "https://github.com/$GITHUB_REPOSITORY.git"

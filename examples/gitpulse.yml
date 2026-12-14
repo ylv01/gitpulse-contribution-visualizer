@@ -1,0 +1,19 @@
+name: GitPulse
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: gitpulse-report
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: ylv01/gitpulse-contribution-visualizer@main
+        with:
+          publish: 'true'
